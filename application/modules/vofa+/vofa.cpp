@@ -26,6 +26,14 @@ static void vofa_cdc_rx(uint8_t *buf, uint32_t len)
             rx_line[rx_pos++] = c;
         }
     }
+    // 如果整段数据没有 \n\r，也当作一条完整命令处理
+    if (rx_pos > 0) {
+        rx_line[rx_pos] = '\0';
+        if (cmd_handler) {
+            cmd_handler(rx_line);
+        }
+        rx_pos = 0;
+    }
 }
 
 void vofa_init(void)

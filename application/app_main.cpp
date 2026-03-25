@@ -1,10 +1,6 @@
 /**
  * @file app_main.cpp
  * @brief 应用层 C++ 入口（RT-Thread 版本）
- *
- * app_main_init() 在 main.c USER CODE BEGIN 2 中调用，完成 BSP 外设初始化。
- * RT-Thread 启动后，各业务线程在此文件中创建。
- * app_main_run() 已不使用（调度由 RT-Thread 内核负责）。
  */
 #include "app_main.h"
 #include "main.h"
@@ -12,6 +8,7 @@
 #include "bsp/usart/bsp_usart.h"
 #include "bsp/can/bsp_fdcan.h"
 #include "task/motor_task.h"
+#include "task/chassis/chassis_task.h"
 #include "task/usart/usart_task.h"
 #include "modules/daemon/daemon.h"
 #include "task/micro_ros/micro_ros_task.h"
@@ -23,7 +20,7 @@
 
 Uart_Instance uart_log(&huart7, true);
 
-// --- 辅助宏 ---。
+// --- 辅助宏 ---
 
 #define THREAD_START(name, entry, stack, prio) \
     do { \
@@ -37,11 +34,9 @@ Uart_Instance uart_log(&huart7, true);
 static void motor_thread_entry(void *param){
     (void)param;
     motor_task_init();
-    shoot_task_init();
     while (1) {
-        motor_task_proc();   // DM 电机
-        shoot_task_proc();   // DJI 电机速度环（1ms）
-        rt_thread_mdelay(1); // 1ms 底层电机周期
+        motor_task_proc();
+        rt_thread_mdelay(1); // 1ms 电机控制周期
     }
 }
 
@@ -62,23 +57,7 @@ static void uart_thread_entry(void *param){
     }
 }
 
-static void robot_thread_entry(void *param){
-    (void)param;
-    Robot_Init();
-    while (1) {
-
-        rt_thread_mdelay(2);
-    }
-}
-
-static void chassis_thread_entry(void *param){
-    (void)param;
-    while (1) {
-        Chassis_Task();
-        rt_thread_mdelay(2);
-    }
-}
-// --- BSP 初始化（rtthread_startup 之前调用） ---
+// --- BSP 初始化 ---
 
 void app_main_init(void){
     rt_thread_mdelay(100);
@@ -86,7 +65,6 @@ void app_main_init(void){
     uart_log.init();
     uart_log.printf("\r\n[rtt] System BSP Init.\r\n");
 
-    // 跳过 bsp_fdcan_set_baud（CubeMX 已配 1M + CLASSIC），避免 DeInit/ReInit 破坏 Message RAM
     bsp_can_init();
 
     uart_ringbuffer_init();
@@ -100,17 +78,15 @@ void app_main_init(void){
 extern "C" void rtt_app_threads_init(void){
     DaemonStart();
 
-    // VOFA+ 初始化：接收 USB 命令 → pid_tune 解析
     vofa_init();
     vofa_register_cmd_handler([](const char *cmd) {
-        PID_UpdateFromCommand(&PID_Test, cmd);
+        chassis_cmd_parse(cmd);       // stop / free / rotate / pid:Kp,Ki,Kd / eis:10
+        PID_UpdateFromCommand(&PID_Test, cmd);  // Kp:1.5 等旧格式兼容
     });
 
-    THREAD_START("motor",  motor_thread_entry,  2048, 10);  // 1ms，最高优先级
-    THREAD_START("unitree", unitree_thread_entry, 2048, 11); // 2ms，宇树电机
-    THREAD_START("uart",   uart_thread_entry,   2048, 12);
-    THREAD_START("robot",   robot_thread_entry,   2048, 12);
-    THREAD_START("chassis",  chassis_thread_entry,   2048, 12);
+    THREAD_START("motor",   motor_thread_entry,   2048, 10);  // 1ms，最高优先级
+    THREAD_START("unitree", unitree_thread_entry,  2048, 11);  // 2ms，宇树电机
+    THREAD_START("uart",    uart_thread_entry,     2048, 12);
 #ifdef MICRO_ROS_ENABLED
     THREAD_START("microros", micro_ros_thread_entry, 8192, 15);
 #endif
@@ -118,7 +94,5 @@ extern "C" void rtt_app_threads_init(void){
     uart_log.printf("[rtt] All threads started.\r\n");
     usb_printf("[usb] All threads started.\r\n");
 }
-
-// --- 保留接口兼容 ---
 
 void app_main_run(void) {}

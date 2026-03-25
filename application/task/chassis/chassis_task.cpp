@@ -182,6 +182,8 @@ static void chassis_motor_ctrl(void) {
     float speed_actual[4];
     for (int i = 0; i < 4; i++)
         speed_actual[i] = chassis_motor[i].getFeedback().speed_rpm * M3508_RPM_TO_RADS;
+
+
     chassis_power_limit(current, wheel_speed_set, speed_actual);
 
     // 3. 下发电流
@@ -199,6 +201,10 @@ void chassis_task_proc(void) {
 
     // VOFA+ 降频输出（每 10ms 一次）
     static uint32_t vofa_cnt = 0;
+    static float sawtooth = 0;
+    sawtooth += 1.0f;
+    if (sawtooth >= 100.0f) sawtooth = 0;
+
     if (++vofa_cnt % 10 == 0) {
         float vofa_data[] = {
             chassis_power_get_estimated(),  // CH0: 模型估算功率 (W)
@@ -206,6 +212,7 @@ void chassis_task_proc(void) {
             chassis_power_get_limit(),      // CH2: 功率上限参考线 (W)
             chassis_power_get_k1(),         // CH3: RLS k1 (摩擦损耗)
             chassis_power_get_k2(),         // CH4: RLS k2 (铜损)
+            sawtooth,                       // CH5: 锯齿波（波形检查）
         };
         vofa_justfloat_send(vofa_data, sizeof(vofa_data) / sizeof(vofa_data[0]));
     }

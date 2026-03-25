@@ -85,3 +85,5 @@ latex/
 __pycache__/
 *.pyc
 *.pyo
+
+CMakeUserPresets.json
